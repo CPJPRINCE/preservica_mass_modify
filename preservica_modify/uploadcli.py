@@ -45,7 +45,7 @@ def create_parser() -> argparse.ArgumentParser:
     
     program_group = parser.add_argument_group("Upload Options", "Options for controlling the upload process. ")
 
-    program_group.add_argument("--timeout", type=int, default=30,
+    program_group.add_argument("--timeout", type=int, default=1,
                         help="Set the timeout value (in seconds) for upload operations. Default is 30 seconds.")
     program_group.add_argument("--check-parents", action="store_true", default=False,
                         help="Enable checking of parent folders before upload. Default is False.")

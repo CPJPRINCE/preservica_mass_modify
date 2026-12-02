@@ -110,12 +110,39 @@ def test_pa_create_uses_folder_and_respects_dummy_mode(uploader):
 
     assert uploader.pa_create("parent", "Title", ident_dict={"code": "x"}) is asset
     uploader.entity.add_physical_asset.assert_called_once_with(
-        title="Title", description="", security_tag="", parent=parent
+        title="Title", description="", parent=parent
     )
     uploader.ident_update.assert_called_once_with(asset, {"code": "x"})
     uploader.dummy_flag = True
     assert uploader.pa_create("parent", "Other") is None
     assert uploader.entity.add_physical_asset.call_count == 1
+
+
+def test_pa_create_includes_security_tag_when_provided(uploader):
+    parent = object()
+    asset = object()
+    uploader.entity.folder.return_value = parent
+    uploader.entity.add_physical_asset.return_value = asset
+
+    result = uploader.pa_create("parent", "Title", security="closed")
+
+    assert result is asset
+    uploader.entity.add_physical_asset.assert_called_once_with(
+        title="Title", description="", security_tag="closed", parent=parent
+    )
+
+
+def test_so_create_omits_security_tag_when_none(uploader):
+    folder = SimpleNamespace(reference="new-folder")
+    uploader.entity.create_folder.return_value = folder
+    uploader.ident_update = Mock()
+
+    result = uploader.so_create("parent", "Title", security=None)
+
+    assert result is folder
+    uploader.entity.create_folder.assert_called_once_with(
+        title="Title", description="", parent="parent"
+    )
 
 
 def test_io_upload_packages_file_and_applies_retention(uploader, tmp_path, monkeypatch):

@@ -270,8 +270,6 @@ class PreservicaMassUpload(
     ):
         if description is None:
             description = ""
-        if security is None:
-            security = ""
         logger.info("Creating new SO in folder %s with title %s", upload_folder, title)
         logger.debug(
             "SO creation parameters - title: %s, description: %s, security: %s, upload_folder: %s",
@@ -282,12 +280,14 @@ class PreservicaMassUpload(
         )
         if self.dummy_flag is False:
             time.sleep(self.TIMEOUT)
-            new_folder = self.entity.create_folder(
-                title=title,
-                description=description,
-                security_tag=security,
-                parent=upload_folder,
-            )
+            folder_kwargs = {
+                "title": title,
+                "description": description,
+                "parent": upload_folder,
+            }
+            if security:
+                folder_kwargs["security_tag"] = security
+            new_folder = self.entity.create_folder(**folder_kwargs)
             self.ident_update(new_folder, ident_dict)
             if retention_policy is not None:
                 self.retention_update(new_folder, retention_policy)
@@ -310,8 +310,6 @@ class PreservicaMassUpload(
     ):
         if description is None:
             description = ""
-        if security is None:
-            security = ""
         logger.info("Creating new PA in folder %s with title %s", upload_folder, title)
         logger.debug(
             "PA creation parameters - title: %s, description: %s, security: %s, upload_folder: %s",
@@ -322,12 +320,14 @@ class PreservicaMassUpload(
         )
         if self.dummy_flag is False:
             time.sleep(self.TIMEOUT)
-            new_pa = self.entity.add_physical_asset(
-                title=title,
-                description=description,
-                security_tag=security,
-                parent=self.entity.folder(upload_folder),
-            )
+            asset_kwargs = {
+                "title": title,
+                "description": description,
+                "parent": self.entity.folder(upload_folder),
+            }
+            if security:
+                asset_kwargs["security_tag"] = security
+            new_pa = self.entity.add_physical_asset(**asset_kwargs)
             if ident_dict is not None:
                 self.ident_update(new_pa, ident_dict)
             if retention_policy is not None:
