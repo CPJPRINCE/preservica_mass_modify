@@ -1,4 +1,5 @@
 from preservica_modify.pres_modify import EntityType, PreservicaMassMod
+from pyPreservica import RetentionAssignment
 import pandas as pd
 from lxml import etree
 
@@ -10,12 +11,6 @@ class DummyEntity:
         self.title = "old-title"
         self.description = "old-description"
         self.security_tag = "old-security"
-
-
-class DummyAssignment:
-    def __init__(self, policy_reference: str):
-        self.policy_reference = policy_reference
-
 
 class DummyEntityAPI:
     def __init__(self):
@@ -115,6 +110,11 @@ def make_instance() -> PreservicaMassMod:
     instance.retention = DummyRetentionAPI([])
     instance.policy_dict = []
     instance.upload_flag = False
+    instance.disable_default_override = False
+    instance.TITLE_FIELD = "Title"
+    instance.DESCRIPTION_FIELD = "Description"
+    instance.SECURITY_FIELD = "Security"
+    instance.column_headers = ["Title", "Description", "Security"]
     return instance
 
 
@@ -175,8 +175,8 @@ def test_retention_update_raises_lookup_for_missing_policy() -> None:
 
 def test_retention_update_replaces_existing_assignments() -> None:
     instance = make_instance()
-    assn = DummyAssignment("old-ref")
-    instance.retention = DummyRetentionAPI([assn])
+    assn = RetentionAssignment("ref-3", "old-ref", "test-api-id", None)
+    instance.retention = DummyRetentionAPI(iter([assn]))
     instance.policy_dict = [{"Name": "Keep7", "Reference": "new-ref"}]
 
     instance.retention_update(DummyEntity("ref-3", EntityType.ASSET), "Keep7")
@@ -195,7 +195,7 @@ def test_xip_update_updates_fields_and_saves() -> None:
     assert ent.title == "new-title"
     assert ent.description == "new-desc"
     assert instance.entity.security_calls == [("ref-xip", "new-sec")]
-    assert instance.entity.saved_entities == [ent]
+    assert instance.entity.saved_entities == [ent, ent]
 
 
 def test_ident_update_deletes_existing_identifier_on_blank_override() -> None:
@@ -232,16 +232,16 @@ def test_xml_update_updates_metadata_when_existing() -> None:
     assert instance.entity.updated_metadata[0][0] == "ref-xml2"
 
 
-def test_xml_update_upload_flag_forces_add_path() -> None:
+def test_xml_update_dry_run_does_not_save_metadata() -> None:
     instance = make_instance()
-    instance.upload_flag = True
+    instance.dummy_flag = True
     ent = DummyEntity("ref-upload", EntityType.ASSET)
     xml_new = etree.ElementTree(etree.Element("root"))
 
     instance.entity.metadata_existing = "<root><x>y</x></root>"
     instance.xml_update(ent, "urn:test", xml_new)
 
-    assert len(instance.entity.added_metadata) == 1
+    assert instance.entity.added_metadata == []
     assert instance.entity.updated_metadata == []
 
 

@@ -1,8 +1,8 @@
-from contextlib import contextmanager
 import logging
 import os
 import sys
-from typing import Callable, Iterator
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 
 from pyPreservica.uploadAPI import UploadProgressCallback
 from tqdm import tqdm

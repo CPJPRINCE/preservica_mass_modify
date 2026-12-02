@@ -7,14 +7,18 @@ license: Apache License 2.0"
 """
 
 
-from preservica_modify.presUpload import PreservicaMassUpload
-from preservica_modify.dataRetrieve import DataRetrieve, StandaloneDataRetrieve
-from preservica_modify.common import fmthelper, metadata_helper
-from preservica_modify.auth import PreservicaAuth
-from preservica_modify.progress import configure_cli_logging
-from tqdm.contrib.logging import logging_redirect_tqdm
-import argparse, os, logging
+import argparse
+import logging
+import os
 from importlib import metadata
+
+from tqdm.contrib.logging import logging_redirect_tqdm
+
+from preservica_modify.auth import PreservicaAuth
+from preservica_modify.common import fmthelper, metadata_helper, server_helper
+from preservica_modify.data_retrieve import DataRetrieve, StandaloneDataRetrieve
+from preservica_modify.pres_upload import PreservicaMassUpload
+from preservica_modify.progress import configure_cli_logging
 
 logger = logging.getLogger(__name__)
 
@@ -25,10 +29,19 @@ def _get_version():
         return "0.0.0"
 
 def create_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog = "Preservica_Mass_Upload", description="A tool for mass uploading files and entities to Preservica based on an input spreadsheet/data source and optional metadata files.")
-    parser.add_argument("-v", "--version", action = 'version', version = '%(prog)s {version}'.format(version =_get_version()))
-    parser.add_argument("input", nargs = "?",
-                        help="Path to the input spreadsheet containing the upload instructions to be made. Must include a column for File Path, Upload Folder and Upload Type")
+    parser = argparse.ArgumentParser(prog = "Preservica_Mass_Upload",
+                                     description="A tool for mass uploading files and entities to Preservica based on an input spreadsheet/data source and optional metadata files.")
+
+    parser.add_argument("-v", "--version", action = 'version', version = f'%(prog)s {_get_version()}')
+        
+    inputgroup = parser.add_mutually_exclusive_group(required=True)
+
+    inputgroup.add_argument("input", nargs = "?",
+                        help="Path to the input spreadsheet containing the upload instructions to be made." \
+                        "Must include a column for File Path, Upload Folder and Upload Type")
+    inputgroup.add_argument("-i", "--input", nargs = "?", dest="input_option",
+                        help="Path to the input spreadsheet containing the upload instructions to be made." \
+                        "Must include a column for File Path, Upload Folder and Upload Type")
     
     program_group = parser.add_argument_group("Upload Options", "Options for controlling the upload process. ")
 
@@ -64,7 +77,11 @@ def create_parser() -> argparse.ArgumentParser:
                         help="Convert XML metadata files in the metadata directory to a specified format (Excel, CSV, JSON, or ODS). This is useful for generating templates.")
     metadata_group.add_argument("--convert-remote-xmls", type=fmthelper, const="xlsx", nargs="?",
                         help="Convert XML metadata files on the system to a specified format (Excel, CSV, JSON, or ODS). This is useful for generating templates.")
-    
+    metadata_group.add_argument("--date-headers", nargs='?', type=str, default=None,
+                                help="List of column headers that should be treated as date fields." \
+                                "The program will explicitly attempt to parse these columns as dates." \
+                                "Format like: 'DateColumn1,DateColumn2'")
+
     login_group = parser.add_argument_group("Authentication Options", "Options for authenticating with the Preservica server. " \
     "\nYou must provide either a credentials file or a username for authentication.\n" \
     "\nPasswords can be securely stored and retrieved using the keyring library by enabling the using the --use-keyring -- option.")
@@ -113,11 +130,15 @@ def run_cli(args: argparse.Namespace | None = None) -> None:
 
     try:
         log_level = getattr(logging, args.log_level.upper()) if args.log_level else logging.INFO
-    except Exception:
+    except AttributeError:
         log_level = logging.INFO
     log_format = '%(asctime)s %(levelname)-8s [%(name)s] %(message)s'
     configure_cli_logging(log_level, args.log_file, log_format)
-    logger.debug(f'Logging configured (level={logging.getLevelName(log_level)}, file={args.log_file or "stdout"})')
+    logger.debug(
+        'Logging configured (level=%s, file=%s)',
+        logging.getLevelName(log_level),
+        args.log_file or "stdout",
+    )
 
     if args.print_xmls:
         DataRetrieve(args.metadata_dir).print_local_xmls()
@@ -130,12 +151,10 @@ def run_cli(args: argparse.Namespace | None = None) -> None:
 
     if not args.use_credentials and not args.server:
         msg = "Server not provided. Please provide either a credentials file or a server URL for authentication, closing program..."
-        logger.error(msg)
         raise ValueError(msg)
     
     if not args.use_credentials and not args.username:
         msg = "No authentication method provided. Please provide either a credentials file or a username for authentication, closing program..."
-        logger.error(msg)
         raise ValueError(msg)
 
     if args.test_login:
@@ -150,8 +169,8 @@ def run_cli(args: argparse.Namespace | None = None) -> None:
                            manager_username=args.manager_username).login_preservica()
             logger.info("Login successful! Exiting program.")
             raise SystemExit()
-        except Exception:
-            logger.exception("Login failed")
+        except Exception as e:
+            logger.error("Login failed during test login.", exc_info=e)
             raise
 
     if args.print_remote_xmls:
@@ -172,17 +191,28 @@ def run_cli(args: argparse.Namespace | None = None) -> None:
         logger.info("Remote XML metadata printed successfully! Exiting program.")
         raise SystemExit()
 
+    if args.input is not None and args.input_option is not None:
+        logger.warning("Both --input and --input-option provided. Using --input.")
+    
+    args.input = args.input if args.input is not None else args.input_option
+
+    if args.input is None:
+        raise ValueError("Input file is required")
+
     if not os.path.isfile(os.path.abspath(args.input)):
-        logger.error("Invlaid file selected for input, closing program...")
         raise FileNotFoundError("Invalid input file")
 
+    if not isinstance(args.metadata_dir, str):
+        msg = "Metadata directory must be a string, closing program..."
+        raise TypeError(msg)
 
-    if args.metadata_dir is not None:
-        if not os.path.isdir(os.path.abspath(args.metadata_dir)):
-            msg = "Invalid folder selected for metadata directory, closing program..."
-            logger.error(msg)
-            raise NotADirectoryError(msg)
+    if args.metadata_dir is not None and \
+    not os.path.isdir(os.path.abspath(args.metadata_dir)):
+        msg = "Invalid folder selected for metadata directory, closing program..."
+        raise NotADirectoryError(msg)
 
+    if args.date_headers is not None:
+        args.date_headers = args.date_headers.split(",") if isinstance(args.date_headers, str) else (TypeError("Date headers must be a comma-separated string") and None)
 
     with logging_redirect_tqdm():
         PreservicaMassUpload(input_file=args.input,
@@ -203,53 +233,20 @@ def run_cli(args: argparse.Namespace | None = None) -> None:
                           verify_upload_ref=args.check_parents,
                           use_parent_of_asset=args.use_parent_of_asset,
                           checkpoint_hash=args.checkpoint_hash,
+                          date_headers=args.date_headers,
                           show_progress=True
                           ).main()
-  
-def server_helper(server_str: str) -> str:
-    if server_str.startswith("https://"):
-        return server_str.replace("https://", "", 1)
-    if server_str.startswith("http://"):
-        return server_str.replace("http://", "", 1)
-    return server_str
-def fmthelper(x: str):
-    x = x.lower()
-    if x in ('xlsx', 'xlsm', 'xltx', 'xltm', 'xlsb', 'xls', 'excel', 'xl'):
-        x = 'xlsx'
-    if x in ('csv', 'txt', 'comma', 'comma_separated', 'c'):
-        x = 'csv'
-    if x in ('json', 'jsn', 'j'):
-        x = 'json'
-    if x in ('ods', 'open_document_spreadsheet', 'o'):
-        x = 'ods'
-    if x in ('xml', 'html', 'htm'):
-        x = 'xml'
-    if x in ('dict','dictionary', 'd'):
-        x = 'dict'
-    if x not in ('xlsx', 'csv', 'json', 'ods', 'xml', 'dict'):
-        raise argparse.ArgumentTypeError(f"Invalid format specified: {x}. Valid options are Excel (xlsx), CSV (csv), JSON (json), ODS (ods), XML (xml), or Dictionary (dict).")
-    return x.lower()
-
-def metadata_helper(x: str):
-    x = x.lower()
-    if x in ('e', 'exact'):
-        x = 'exact'
-    if x in ('f', 'flat'):
-        x = 'flat'
-    if x not in ('exact', 'flat'):
-        raise argparse.ArgumentTypeError(f"Invalid metadata handling method: {x}. Valid options are 'exact' or 'flat'.")
-    return x.lower()
 
 def main() -> None:
     try:
         parser = create_parser()
         args = parser.parse_args()
         run_cli(args)
-    except KeyboardInterrupt:
-        raise SystemExit()
+    except KeyboardInterrupt as exc:
+        raise SystemExit() from exc
     except Exception as e:
-        logger.exception(f"An error occurred: {e}")
-        raise
+        logger.error('Upload CLI execution failed', exc_info=e)
+        raise SystemExit(1) from None
         
 if __name__ == "__main__":
     main()

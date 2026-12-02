@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "preservica_mass_modify"
-version = "1.1.4"
+version = "2.0.0"
 authors = [
     {name="Christopher Prince", email="c.pj.prince@gmail.com"}
     ]
@@ -24,8 +24,8 @@ dependencies=["pypreservica","pandas","openpyxl","lxml","keyring","tqdm"]
 Homepage = "https://github.com/CPJPRINCE/preservica_mass_modify"
 Issues = "https://github.com/CPJPRINCE/preservica_mass_modify/issues"
 [project.scripts]
-preservica_modify = "preservica_modify.cli:run_cli"
-preservica_upload = "preservica_modify.uploadcli:run_cli"
+preservica_modify = "preservica_modify.cli:main"
+preservica_upload = "preservica_modify.uploadcli:main"
 
 [tool.setuptools.packages.find]
 where = ['.']

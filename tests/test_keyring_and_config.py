@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import preservica_modify.cli as cli
-import preservica_modify.pres_modify as pm
+import preservica_modify.auth as pm
 from preservica_modify.pres_modify import PreservicaMassMod
 
 
@@ -124,15 +124,16 @@ def test_parse_config_uses_defaults_when_missing_file(tmp_path: Path) -> None:
 def test_parse_config_applies_case_lowering_when_enabled(tmp_path: Path) -> None:
     options = tmp_path / "options.properties"
     options.write_text(
-        "[options]\nTITLE_FIELD=MyTitle\nDESCRIPTION_FIELD=MyDescription\n",
+        "[options]\nTITLE_FIELD=MyTitle\nDESCRIPTION_FIELD=MyDescription\nIDENTIFIER_DEFAULT=MyCode\n",
         encoding="utf-8",
     )
 
     instance = PreservicaMassMod.__new__(PreservicaMassMod)
     instance.parse_config(str(options), column_sensitivity=True)
 
-    assert instance.TITLE_FIELD == "Title"
-    assert instance.DESCRIPTION_FIELD == "Description"
+    assert instance.TITLE_FIELD == "mytitle"
+    assert instance.DESCRIPTION_FIELD == "mydescription"
+    assert instance.IDENTIFIER_DEFAULT == "MyCode"
 
 
 def test_create_parser_parses_basic_required_input() -> None:
@@ -140,6 +141,6 @@ def test_create_parser_parses_basic_required_input() -> None:
 
     args = parser.parse_args(["-i", "input.csv", "-u", "name", "-s", "https://example.com"])
 
-    assert args.input == "input.csv"
+    assert args.input_option == "input.csv"
     assert args.server == "example.com"
     assert args.username == "name"

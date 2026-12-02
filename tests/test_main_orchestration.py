@@ -10,30 +10,9 @@ def make_instance() -> PreservicaMassMod:
     instance.DOCUMENT_TYPE = "Document type"
     instance.metadata_flag = None
     instance.retention_flag = False
-    instance.upload_flag = False
+    instance.disable_continue = True
+    instance.use_remote_xmls = False
     return instance
-
-
-def test_main_upload_mode_short_circuit() -> None:
-    instance = make_instance()
-    calls = []
-
-    instance.init_df = lambda: calls.append("init_df")
-    instance._set_input_flags = lambda: calls.append("set_input_flags")
-    instance.login_preservica = lambda: calls.append("login")
-    instance._process_upload_mode = lambda: calls.append("upload_mode")
-    instance._remove_continue_token = lambda path: calls.append(("remove_token", path))
-    instance.upload_flag = True
-
-    instance.main()
-
-    assert calls == [
-        "init_df",
-        "set_input_flags",
-        "login",
-        "upload_mode",
-        ("remove_token", "input.csv"),
-    ]
 
 
 def test_main_calls_metadata_and_retention_initializers() -> None:
@@ -48,7 +27,8 @@ def test_main_calls_metadata_and_retention_initializers() -> None:
     instance.init_df = init_df
     instance._set_input_flags = lambda: calls.append("set_input_flags")
     instance.login_preservica = lambda: calls.append("login")
-    instance.init_generate_descriptive_metadata = lambda: calls.append("init_metadata")
+    xml_files = [{"template": "example"}]
+    instance.init_generate_descriptive_metadata = lambda remote_xmls=False: xml_files
     instance.get_retentions = lambda: calls.append("get_retentions")
     instance._process_rows = lambda data: calls.append(("process_rows", data))
     instance._remove_continue_token = lambda path: calls.append(("remove_token", path))
@@ -58,7 +38,7 @@ def test_main_calls_metadata_and_retention_initializers() -> None:
 
     instance.main()
 
-    assert "init_metadata" in calls
+    assert instance.xml_files is xml_files
     assert "get_retentions" in calls
     assert any(c[0] == "process_rows" for c in calls if isinstance(c, tuple))
 

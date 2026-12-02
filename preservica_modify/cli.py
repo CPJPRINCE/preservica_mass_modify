@@ -7,15 +7,18 @@ license: Apache License 2.0"
 """
 
 
-from preservica_modify.presModify import PreservicaMassMod
-from preservica_modify.common import server_helper, fmthelper, metadata_helper
-from preservica_modify.dataRetrieve import DataRetrieve, StandaloneDataRetrieve
-from preservica_modify.auth import PreservicaAuth
-from preservica_modify.progress import configure_cli_logging
+import argparse
+import logging
+import os
+from importlib import metadata
+
 from tqdm.contrib.logging import logging_redirect_tqdm
 
-import argparse, os, logging
-from importlib import metadata
+from preservica_modify.auth import PreservicaAuth
+from preservica_modify.common import fmthelper, metadata_helper, server_helper
+from preservica_modify.data_retrieve import DataRetrieve, StandaloneDataRetrieve
+from preservica_modify.pres_modify import PreservicaMassMod
+from preservica_modify.progress import configure_cli_logging
 
 logger = logging.getLogger(__name__)
 
@@ -26,27 +29,49 @@ def _get_version():
         return "0.0.0"
 
 def create_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog = "Preservica_Mass_Modify", description="A tool for making mass modifications to entities in Preservica based on an input spreadsheet and optional metadata files.")
-    parser.add_argument("-v", "--version", action = 'version', version = '%(prog)s {version}'.format(version =_get_version()))
-    parser.add_argument("input", nargs = "?",
-                        help="Path to the input spreadsheet containing the modifications to be made. Must include a column for Entity Reference and Document Type (IO or Folder)")
+    parser = argparse.ArgumentParser(prog = "Preservica_Mass_Modify",
+                                     description="A tool for making mass modifications to entities in Preservica " \
+                                     "based on an input spreadsheet and optional metadata files.")
+    parser.add_argument("-v", "--version", action = 'version',
+                        version = f'%(prog)s {_get_version()}')
+
+    inputgroup = parser.add_mutually_exclusive_group(required=True)
     
+    inputgroup.add_argument("input", nargs = "?",
+                        help="Path to the input spreadsheet containing the modifications to be made. " \
+                        "Must include a column for Entity Reference and Document Type (IO or Folder)")
+    inputgroup.add_argument("-i", "--input", nargs = "?", dest="input_option",
+                            help="Path to the input spreadsheet containing the modifications to be made. " \
+                            "Must include a column for Entity Reference and Document Type (IO or Folder).")
+
     program_group = parser.add_argument_group("Modification Options", "Options for controlling the modification process. ")
-                                              
+
     program_group.add_argument("-del", "--delete", action="store_true", default=False,
-                        help="Enable deletion of entities. This will delete any entities that are listed in the input spreadsheet with DELETE in Headers row marked TRUE."\
-                        "WARNING: Use this option with extreme caution, as it will permanently delete entities from your Preservica system if used incorrectly.")
+                        help="Enable deletion of entities." \
+                        "This will delete any entities that are listed in the input spreadsheet " \
+                        "with DELETE in Headers row marked TRUE. "\
+                        "\nWARNING: Use this option with extreme caution, " \
+                        "as it will permanently delete entities from your Preservica system if used incorrectly.")
+
     program_group.add_argument("--delete-metadata", action="store_true", default=False,
-                        help="Enable deletion of metadata. This will delete any metadata for entities that are listed in the input spreadsheet." \
-                        "When used with \"Delete Metadata\" in Headers row marked TRUE, it will only affect the metadata fields specified in the input spreadsheet for the corresponding entities." \
-                        "When used with \"Delete All Metadata\" in Headers row marked TRUE, it will delete all metadata for the corresponding entities regardless of the fields specified in the input spreadsheet." \
-                        "WARNING: Use this option with extreme caution, as it will permanently delete metadata from your Preservica system if used incorrectly.")
+                        help="Enable deletion of metadata. This will delete any metadata for entities " \
+                        "that are listed in the input spreadsheet." \
+                        "When used with \"Delete Metadata\" in Headers row marked TRUE, " \
+                        "it will only affect the metadata fields specified in the input spreadsheet for the corresponding entities." \
+                        "When used with \"Delete All Metadata\" in Headers row marked TRUE, " \
+                        "it will delete all metadata for the corresponding entities regardless of the fields specified in the input spreadsheet." \
+                        "\nWARNING: Use this option with extreme caution, as it will permanently " \
+                        "delete metadata from your Preservica system.")
 
     program_group.add_argument("-clr","--blank-override", default = False, action="store_true",
-                        help="By default, blank cells in the input spreadsheet will be ignored and will not override existing values in Preservica. "\
-                        "Enabling this flag will cause blank cells to override existing values and effectively clear those fields in Preservica. "\
-                        "Also affects XML metadata updates - if a field is included in the XML file with no value, it will be cleared in Preservica. "\
-                        "WARNING: Use this option with caution, as it can lead to data loss if used incorrectly.")
+                        help="By default, blank cells in the input spreadsheet will be ignored "
+                        "and will not override existing values in Preservica. "\
+                        "Enabling this flag will cause blank cells to override existing values"
+                        " and clear those fields in Preservica. "\
+                        "Also affects XML metadata updates "
+                        "if the field is included in the spreadsheet cell with no value, it will be cleared. "\
+                        "\nCAUTION: Use this option with caution, as it can lead to data loss.")
+
     program_group.add_argument("-d", "--descendants", nargs = "+", choices = ["include-assets",
                                                                        "include-folders",
                                                                        "include-title",
@@ -55,15 +80,22 @@ def create_parser() -> argparse.ArgumentParser:
                                                                        "include-retention",
                                                                        "include-xml",
                                                                        "include-identifiers"],
-                        help="Include descendants in the modification process. By default, only the entities explicitly listed in the input spreadsheet will be modified. " \
+                        help="Include descendants in the modification process." \
+                        " By default, only the entities explicitly listed in the input spreadsheet will be modified. " \
                         "Enabling this option will also modify descendant entities based on the criteria specified." \
-                        "For example, if 'include-assets' is specified, all asset descendants of listed folders will also be modified according to the input spreadsheet. " \
-                        "Also affects metadata updates - if 'include-xml' is specified, XML metadata updates will also be applied to descendant entities. ")
+                        "For example, if 'include-assets' is specified, " \
+                        "all asset descendants of listed folders will also be modified according to the input spreadsheet. " \
+                        "Also affects metadata updates - if 'include-xml' is specified, " \
+                        "XML metadata updates will also be applied to descendant entities. ")
+
     program_group.add_argument("--dummy", "--dummy-run", action="store_true",
-                        help="Run the program in dummy mode (no actual changes will be made to the system, but all processing will occur as normal and a report will be generated at the end)")
+                        help="Run the program in dummy mode (no actual changes will be made to the system, " \
+                        "but all processing will occur as normal and a report will be generated at the end)")
     program_group.add_argument("--column-sensitivity", action="store_true",
-                        help="Enable column sensitivity. By default, column names in the input spreadsheet are case sensitive, meaning that 'Title' and 'title' won't match." \
-                        "Enabling this option will make column names case insensitive, so 'Title', 'title', and 'TITLE' would all be treated as the same column.")
+                        help="Enable column sensitivity. By default, column names in the input spreadsheet " \
+                        "are case sensitive, meaning that 'Title' and 'title' won't match." \
+                        "Enabling this option will make column names case insensitive, " \
+                        "so 'Title', 'title', and 'TITLE' would all be treated as the same column.")
 
     metadata_group = parser.add_argument_group("Metadata Options", "Options for handling XML metadata updates. " \
     "If you are not making any metadata updates, you can ignore this section. ")
@@ -87,6 +119,12 @@ def create_parser() -> argparse.ArgumentParser:
                         help="Convert XML metadata files in the metadata directory to a specified format (Excel, CSV, JSON, or ODS). This is useful for generating templates.")
     metadata_group.add_argument("--convert-remote-xmls", type=fmthelper, const="xlsx", nargs="?",
                         help="Convert XML metadata files on the system to a specified format (Excel, CSV, JSON, or ODS). This is useful for generating templates.")
+    metadata_group.add_argument("--disable-default-override", action="store_true",
+                        help="Disable the default override behavior when merging XML metadata. This will prevent existing values from being overwritten by default values in a template.")
+    metadata_group.add_argument("--date-headers", nargs='?', type=str, default=None,
+                                help="List of column headers that should be treated as date fields." \
+                                "The program will explicitly attempt to parse these columns as dates." \
+                                "Format like: 'DateColumn1,DateColumn2'")
     
     login_group = parser.add_argument_group("Authentication Options", "Options for authenticating with the Preservica server. " \
     "\nYou must provide either a credentials file or a username for authentication.\n" \
@@ -125,7 +163,7 @@ def create_parser() -> argparse.ArgumentParser:
                         help="Set the logging level")
     config_group.add_argument("--log-file", nargs='?', default=None, help="Also write logs to this file; logs remain visible in the terminal.")
 
-    return parser 
+    return parser
 
 
 def run_cli(args: argparse.Namespace | None = None) -> None:
@@ -133,14 +171,15 @@ def run_cli(args: argparse.Namespace | None = None) -> None:
     if args is None:
         parser = create_parser()
         args = parser.parse_args()
-
+    
     try:
         log_level = getattr(logging, args.log_level.upper()) if args.log_level else logging.INFO
-    except Exception:
+    except AttributeError:
         log_level = logging.INFO
     log_format = '%(asctime)s %(levelname)-8s [%(name)s] %(message)s'
     configure_cli_logging(log_level, args.log_file, log_format)
-    logger.debug(f'Logging configured (level={logging.getLevelName(log_level)}, file={args.log_file or "stdout"})')
+    logger.debug('Logging configured (level=%s, file=%s)',
+                 logging.getLevelName(log_level), args.log_file or "stdout")
 
     if args.print_xmls:
         DataRetrieve(args.metadata_dir).print_local_xmls()
@@ -154,28 +193,22 @@ def run_cli(args: argparse.Namespace | None = None) -> None:
 
     if not args.use_credentials and not args.server:
         msg = "Server not provided. Please provide either a credentials file or a server URL for authentication, closing program..."
-        logger.error(msg)
         raise ValueError(msg)
     if not args.use_credentials and not args.username:
         msg = "No authentication method provided. Please provide either a credentials file or a username for authentication, closing program..."
-        logger.error(msg)
         raise ValueError(msg)
 
     if args.test_login:
-        try:
-            PreservicaAuth(server=args.server,
-                           username=args.username,
-                           tenant=args.tenant,
-                           credentials_file=args.use_credentials,
-                           manager_username=args.manager_username,
-                           use_keyring=args.use_keyring,
-                           save_password_to_keyring=args.save_password,
-                           keyring_service=args.keyring_service).login_preservica()
-            logger.info("Login successful!")
-            raise SystemExit()
-        except Exception:
-            logger.exception("Login failed!")
-            raise
+        PreservicaAuth(server=args.server,
+                       username=args.username,
+                       tenant=args.tenant,
+                       credentials_file=args.use_credentials,
+                       manager_username=args.manager_username,
+                       use_keyring=args.use_keyring,
+                       save_password_to_keyring=args.save_password,
+                       keyring_service=args.keyring_service).login_preservica()
+        logger.info("Login successful!")
+        raise SystemExit()
 
     if args.print_remote_xmls:
         StandaloneDataRetrieve(args.metadata_dir, server=args.server, username=args.username,
@@ -193,31 +226,43 @@ def run_cli(args: argparse.Namespace | None = None) -> None:
         logger.info("Remote XML metadata printed successfully! Exiting program.")
         raise SystemExit()
 
-    if not os.path.isfile(os.path.abspath(args.input)):
-        logger.error("Invlaid file selected for input, closing program...")
-        raise FileNotFoundError("Invalid input file")
-
     if args.delete and not (args.manager_username or args.use_credentials):
         msg = "Delete Option requires a Manager Username or Credentials file for authentication. Please provide a credentials file or remove the delete option."
-        logger.error(msg)
         raise ValueError(msg)
 
-    if args.metadata_dir is not None:
-        if not os.path.isdir(os.path.abspath(args.metadata_dir)):
-            msg = "Invlaid folder selected for metadata directory, closing program..."
-            logger.error(msg)
-            raise NotADirectoryError(msg)
+    if args.input is not None and args.input_option is not None:
+        logger.warning("Both --input and --input-option provided. Using --input.")
+    
+    args.input = args.input if args.input is not None else args.input_option
+
+    if args.input is None:
+        raise ValueError("Input file is required")
+    
+    if not os.path.isfile(os.path.abspath(args.input)):
+        raise FileNotFoundError("Invalid input file")
+
+
+    if not isinstance(args.metadata_dir, str):
+        msg = "Metadata directory must be a string, closing program..."
+        raise TypeError(msg)
+    
+    if args.metadata_dir is not None and not os.path.isdir(os.path.abspath(args.metadata_dir)):
+        msg = "Invalid folder selected for metadata directory, closing program..."
+        raise NotADirectoryError(msg)
+    
     if args.descendants:
         if not any(x in ["include-assets","include-folders"] for x in args.descendants):
             msg = 'Descendants must include either "include-assets" or "include-folders"'
-            logger.error(msg)
             raise ValueError(msg)
         if "include-title" in args.descendants:
             i = input("WARNING: You are about to update the Title field of all descendants." \
             "\nThis is not something you would normally do and it can potentially lead to corruption of your database...\nPlease confirm you wish to continue by entering Y: ")
-            if not i.lower() == "y":
+            if i.lower() != "y":
                 logger.info("You have chosen not to proceed... Good choice. Closing Program")
                 raise SystemExit()
+            
+    if args.date_headers is not None:
+        args.date_headers = args.date_headers.split(",") if isinstance(args.date_headers, str) else (TypeError("Date headers must be a comma-separated string") and None)
 
     with logging_redirect_tqdm():
         PreservicaMassMod(input_file=args.input,
@@ -240,6 +285,8 @@ def run_cli(args: argparse.Namespace | None = None) -> None:
                           column_sensitivity=args.column_sensitivity,
                           use_remote_xmls=args.use_remote_xmls,
                           checkpoint_hash=args.checkpoint_hash,
+                          disable_default_override=args.disable_default_override,
+                          date_headers=args.date_headers,
                           show_progress=True
                           ).main()
 
@@ -249,11 +296,12 @@ def main() -> None:
         parser = create_parser()
         args = parser.parse_args()
         run_cli(args)
-    except KeyboardInterrupt:
-        raise SystemExit()
+    except KeyboardInterrupt as exc:
+        logger.info('CLI Execution interrupted by user')
+        raise SystemExit() from exc
     except Exception as e:
-        logger.exception(f"An error occurred: {e}")
-        raise
+        logger.error('CLI execution failed', exc_info=e)
+        raise SystemExit(1) from None
         
 if __name__ == "__main__":
     main()

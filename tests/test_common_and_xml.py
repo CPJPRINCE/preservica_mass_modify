@@ -1,5 +1,7 @@
 from pathlib import Path
+import json
 
+import pytest
 from lxml import etree
 
 from preservica_modify.common import check_bool, check_nan
@@ -77,24 +79,36 @@ def test_xml_merge_blank_override_ignores_non_whitelisted_tag() -> None:
     assert merged.find("./title").text == "old"
 
 
-def test_save_load_and_remove_continue_token(tmp_path: Path) -> None:
+def test_save_load_and_remove_checkpoint(tmp_path: Path) -> None:
     instance = make_instance()
-    token_base = str(tmp_path / "input.csv")
+    instance.input_file = str(tmp_path / "input.csv")
 
-    instance._save_continue_token(token_base, 42)
-    loaded = instance._load_continue_token(token_base)
+    instance._save_checkpoint("modify", 1, False, "hash")
+    loaded = instance._load_checkpoint("modify", [10, 20], "hash")
 
-    assert loaded == 42
+    assert loaded == (1, None)
 
-    instance._remove_continue_token(token_base)
-    assert not (tmp_path / "input.csv_continue.txt").exists()
+    instance._remove_checkpoint("modify")
+    assert not (tmp_path / "input.csv_modify_continue.json").exists()
 
 
-def test_load_continue_token_invalid_value_returns_zero(tmp_path: Path) -> None:
+def test_load_checkpoint_rejects_invalid_position(tmp_path: Path) -> None:
     instance = make_instance()
-    token_base = str(tmp_path / "bad.csv")
-    token_file = tmp_path / "bad.csv_continue.txt"
-    token_file.write_text("not-an-int", encoding="utf-8")
+    instance.input_file = str(tmp_path / "bad.csv")
+    checkpoint_file = tmp_path / "bad.csv_modify_continue.json"
+    checkpoint_file.write_text(json.dumps({
+        "position": "not-an-int", "last_ref": None, "in_progress": False,
+        "input_hash": None, "dummy": False,
+    }), encoding="utf-8")
 
-    result = instance._load_continue_token(token_base)
-    assert result == 0
+    with pytest.raises(ValueError, match="Invalid modify checkpoint"):
+        instance._load_checkpoint("modify", [0], None)
+
+
+def test_load_checkpoint_rejects_legacy_token(tmp_path: Path) -> None:
+    instance = make_instance()
+    instance.input_file = str(tmp_path / "input.csv")
+    (tmp_path / "input.csv_continue.txt").write_text("1", encoding="utf-8")
+
+    with pytest.raises(RuntimeError, match="Legacy continue token"):
+        instance._load_checkpoint("modify", [0, 1], None)

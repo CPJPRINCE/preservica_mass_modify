@@ -148,7 +148,7 @@ def test_process_descendants_routes_assets_and_folders() -> None:
     instance.entity = DummyEntityAPI(descendants)
 
     calls = []
-    instance._process_descent = lambda idx, ent, ent_type: calls.append((idx, ent.reference, ent_type))
+    instance._process_descent = lambda idx, ent, ent_type, **kwargs: calls.append((idx, ent.reference, ent_type))
 
     parent = DummyEntity(reference="parent-1", entity_type=EntityType.FOLDER)
     instance._process_descendants(10, parent)

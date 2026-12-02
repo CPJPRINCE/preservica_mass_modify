@@ -39,11 +39,13 @@ def make_args(**overrides) -> argparse.Namespace:
         "print_remote_xmls": False,
         "convert_remote_xmls": None,
         "input": "input.csv",
+        "input_option": None,
         "metadata_dir": "metadata",
         "use_credentials": None,
         "server": "example.preservica.com",
         "username": "user@example.com",
         "delete": False,
+        "delete_metadata": False,
         "manager_username": None,
         "test_login": False,
         "tenant": None,
@@ -58,6 +60,10 @@ def make_args(**overrides) -> argparse.Namespace:
         "upload_mode": False,
         "options_file": "options.properties",
         "column_sensitivity": False,
+        "use_remote_xmls": False,
+        "checkpoint_hash": True,
+        "disable_default_override": False,
+        "date_headers": None,
     }
     base.update(overrides)
     return argparse.Namespace(**base)
@@ -65,7 +71,7 @@ def make_args(**overrides) -> argparse.Namespace:
 
 def test_run_cli_print_xmls_exits(monkeypatch) -> None:
     DummyPMM.created = []
-    monkeypatch.setattr(cli, "PreservicaMassMod", DummyPMM)
+    monkeypatch.setattr(cli, "DataRetrieve", lambda metadata_dir: DummyPMM(metadata_dir=metadata_dir))
 
     args = make_args(print_xmls=True)
 
@@ -129,7 +135,7 @@ def test_run_cli_descendant_title_confirmation_no_exits(monkeypatch) -> None:
 
 def test_run_cli_test_login_calls_login_and_exits(monkeypatch) -> None:
     DummyPMM.created = []
-    monkeypatch.setattr(cli, "PreservicaMassMod", DummyPMM)
+    monkeypatch.setattr(cli, "PreservicaAuth", DummyPMM)
     monkeypatch.setattr(cli.os.path, "isfile", lambda _: True)
 
     args = make_args(test_login=True)

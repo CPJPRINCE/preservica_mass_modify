@@ -1,16 +1,26 @@
+"""
+Continue Token Handler for Preservica Mass Modify
+
+Author: Christopher Prince
+License: Apache License 2.0
+"""
+
 import hashlib
 import json
 import logging
 import os
 import tempfile
-from typing import Literal, Optional
-
+from typing import Literal
 
 logger = logging.getLogger(__name__)
 
 
 class ContinueTokenHandler:
-    def _input_hash(self) -> Optional[str]:
+    checkpoint_hash: bool = True
+    input_file: str
+    dummy_flag: bool = False
+
+    def _input_hash(self) -> str|None:
         if not self.checkpoint_hash:
             logger.warning("Checkpoint input hashing is disabled; input changes will not be detected.")
             return None
@@ -25,8 +35,8 @@ class ContinueTokenHandler:
         operation: Literal["modify", "upload"],
         position: int,
         in_progress: bool,
-        input_hash: Optional[str],
-        last_ref: Optional[str] = None,
+        input_hash: str|None,
+        last_ref: str|None = None,
     ) -> None:
         checkpoint_file = self.input_file + f"_{operation}_continue.json"
         checkpoint = {
@@ -52,8 +62,8 @@ class ContinueTokenHandler:
                 os.remove(temp_path)
 
     def _load_checkpoint(
-        self, operation: Literal["modify", "upload"], keys: list, input_hash: Optional[str]
-    ) -> tuple[int, Optional[str]]:
+        self, operation: Literal["modify", "upload"], keys: list, input_hash: str|None
+    ) -> tuple[int, str|None]:
         legacy_file = self.input_file + "_continue.txt"
         if os.path.exists(legacy_file):
             raise RuntimeError(
@@ -68,7 +78,7 @@ class ContinueTokenHandler:
         with open(checkpoint_file, encoding="utf-8") as checkpoint_file_handle:
             checkpoint = json.load(checkpoint_file_handle)
         if not isinstance(checkpoint, dict):
-            raise ValueError(f"Invalid {operation} checkpoint: {checkpoint_file}")
+            raise TypeError(f"Invalid {operation} checkpoint: {checkpoint_file}")
         position = checkpoint.get("position")
         last_ref = checkpoint.get("last_ref")
         in_progress = checkpoint.get("in_progress")

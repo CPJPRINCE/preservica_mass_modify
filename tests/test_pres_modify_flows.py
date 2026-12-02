@@ -1,5 +1,7 @@
 from preservica_modify.pres_modify import EntityType, PreservicaMassMod
+from pyPreservica.common import ReferenceNotFoundException
 from lxml import etree
+import pytest
 
 
 class DummyEntity:
@@ -17,7 +19,7 @@ class DummyEntityAPI:
     def asset(self, ref: str):
         self.asset_calls.append(ref)
         if self.fail_asset:
-            raise RuntimeError("asset lookup failed")
+            raise ReferenceNotFoundException(ref, 404, "https://example.invalid", "asset")
         return f"asset:{ref}"
 
     def folder(self, ref: str):
@@ -45,48 +47,11 @@ def test_process_fetch_ent_uses_doc_type_and_fallback() -> None:
     assert fallback_ent == "folder:ref-fallback"
 
 
-def test_process_fetch_ent_returns_none_on_invalid_doc_type() -> None:
+def test_process_fetch_ent_rejects_invalid_doc_type() -> None:
     instance = make_instance()
 
-    result = instance._process_fetch_ent("ref-x", "INVALID")
-
-    assert result is None
-
-
-def test_process_continue_token_with_disable_true_starts_at_zero() -> None:
-    instance = make_instance()
-    instance.disable_continue = True
-
-    keys, start_pos = instance._process_continue_token({10: {}, 20: {}})
-
-    assert keys == [10, 20]
-    assert start_pos == 0
-
-
-def test_process_continue_token_uses_loaded_index_when_enabled() -> None:
-    instance = make_instance()
-    instance.disable_continue = False
-    instance.input_file = "dummy.csv"
-    instance._load_continue_token = lambda _: 20
-
-    keys, start_pos = instance._process_continue_token({10: {}, 20: {}, 30: {}})
-
-    assert keys == [10, 20, 30]
-    assert start_pos == 1
-
-
-def test_process_continue_token_raises_on_non_int_loaded_token() -> None:
-    instance = make_instance()
-    instance.disable_continue = False
-    instance.input_file = "dummy.csv"
-    instance._load_continue_token = lambda _: "bad"
-
-    try:
-        instance._process_continue_token({1: {}, 2: {}})
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("Expected ValueError for non-integer continue token")
+    with pytest.raises(ValueError, match="Unsupported document type"):
+        instance._process_fetch_ent("ref-x", "INVALID")
 
 
 def test_process_row_ent_skips_invalid_xml_and_updates_valid_tree() -> None:
@@ -95,6 +60,7 @@ def test_process_row_ent_skips_invalid_xml_and_updates_valid_tree() -> None:
     instance.title_flag = False
     instance.description_flag = False
     instance.security_flag = False
+    instance.delete_metadata_flag = False
     instance.IDENTIFIER_DEFAULT = "code"
     instance.metadata_flag = "exact"
     instance.xml_files = []
@@ -116,15 +82,15 @@ def test_process_row_ent_skips_invalid_xml_and_updates_valid_tree() -> None:
     instance.ident_update = lambda ent, ident: ident_calls.append((ent.reference, ident))
     instance.xml_update = lambda ent, ns, xml_new: xml_calls.append((ent.reference, ns, xml_new))
     instance.move_update = lambda idx, ent: move_calls.append((idx, ent.reference))
-    instance._process_descendants = lambda idx, ent: descendants_calls.append((idx, ent.reference))
+    instance._process_descendants = lambda idx, ent, **kwargs: descendants_calls.append((idx, ent.reference, kwargs))
 
     ent = DummyEntity("ref-row", EntityType.ASSET)
-    instance._process_row_ent(ent, 5, {})
+    instance._process_row_ent(ent, 5)
 
     assert ident_calls == [("ref-row", {"code": "A1"})]
     assert len(xml_calls) == 1
     assert xml_calls[0][1] == "urn:valid"
     assert xml_calls[0][2] is valid_tree
     assert move_calls == [(5, "ref-row")]
-    assert descendants_calls == [(5, "ref-row")]
+    assert descendants_calls == [(5, "ref-row", {"title": None, "description": None, "security": None})]
     assert instance.xnames == ["{urn:invalid}b"]
